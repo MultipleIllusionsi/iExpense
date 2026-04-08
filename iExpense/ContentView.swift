@@ -6,99 +6,89 @@
 //
 
 import SwiftUI
+import SwiftData
 
-struct ExpenseItem: Identifiable, Codable {
+@Model
+class Expense {
     var id = UUID()
-    let name: String
-    let type: String
-    let amount: Double
-}
+    var name: String
+    var type: String
+    var amount: Double
 
-@Observable
-class Expenses {
-    var items = [ExpenseItem]() {
-        didSet {
-            if let encoded = try? JSONEncoder().encode(items) {
-                UserDefaults.standard.set(encoded, forKey: "Items")
-            }
-        }
-    }
-
-    init() {
-        if let savedItems = UserDefaults.standard.data(forKey: "Items") {
-            if let decodedItems = try? JSONDecoder().decode([ExpenseItem].self, from: savedItems) {
-                items = decodedItems
-                return
-            }
-        }
-
-        items = []
+    init(id: UUID = UUID(), name: String, type: String, amount: Double) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.amount = amount
     }
 }
 
-    func AddItemToView(_ item: ExpenseItem) -> some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(item.name)
-                    .font(.headline)
-                    Text(item.type)
-                }
-
-            Spacer()
-
-            Text(item.amount, format: .currency(code: "USD"))
-                .foregroundStyle(item.amount == 0 ? .gray : .primary)
+func AddItemToView(_ item: Expense) -> some View {
+    HStack {
+        VStack(alignment: .leading) {
+            Text(item.name)
+                .font(.headline)
+            Text(item.type)
         }
+
+        Spacer()
+
+        Text(item.amount, format: .currency(code: "USD"))
+            .foregroundStyle(item.amount == 0 ? .gray : .primary)
     }
+}
 
 struct ContentView: View {
     enum Route: Hashable {
         case add
     }
 
-    @State private var expenses = Expenses()
+    @State private var sortOrder = [
+        SortDescriptor(\Expense.amount),
+        SortDescriptor(\Expense.name),
+    ]
+
+    @State private var expenseFilter: ExpenseFilter = .all
+
     @State private var path = [Route]()
-
-    private var personalExpenses: [ExpenseItem] {
-        expenses.items.filter { $0.type == "Personal" }
-    }
-
-    private var businessExpenses: [ExpenseItem] {
-        expenses.items.filter { $0.type == "Business" }
-    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if expenses.items.isEmpty {
-                    Text("No expenses")
-                        .font(.headline)
-                        .foregroundStyle(.gray)
-                } else {
-                    if !personalExpenses.isEmpty {
-                        Section("Personal") {
-                            ForEach(personalExpenses) { item in
-                                AddItemToView(item)
+            ExpenseListView(sortDescriptors: sortOrder, filter: expenseFilter)
+                .toolbar {
+                    Menu {
+                        Picker("Filter", selection: $expenseFilter) {
+                            ForEach(ExpenseFilter.allCases) { option in
+                                Text(option.title).tag(option)
                             }
-                            .onDelete(perform: removePersonal)
                         }
+                    } label: {
+                        Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
                     }
 
-                    if !businessExpenses.isEmpty {
-                        Section("Business") {
-                            ForEach(businessExpenses) { item in
-                                AddItemToView(item)
-                            }
-                            .onDelete(perform: removeBusiness)
+                    Menu {
+                        Picker("Sort", selection: $sortOrder) {
+                            Text("Sort by Amount")
+                                .tag([
+                                    SortDescriptor(\Expense.amount),
+                                    SortDescriptor(\Expense.name),
+                                ])
+
+                            Text("Sort by Name")
+                                .tag([
+                                    SortDescriptor(\Expense.name),
+                                    SortDescriptor(\Expense.amount),
+                                ])
                         }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
                 }
-            }
-            .navigationTitle("iExpense")
-            .navigationDestination(for: Route.self) { _ in
-                AddView(expenses: expenses, path: $path)
-            }
-            
+                .navigationTitle("iExpense")
+                .navigationDestination(for: Route.self) { _ in
+                    AddView(path: $path)
+                }
+
             NavigationLink(value: Route.add) {
                 HStack {
                     Image(systemName: "plus")
@@ -109,18 +99,7 @@ struct ContentView: View {
             }
         }
     }
-
-    func removePersonal(at offsets: IndexSet) {
-        let toRemove = offsets.map { personalExpenses[$0].id }
-        expenses.items.removeAll { toRemove.contains($0.id) }
-    }
-
-    func removeBusiness(at offsets: IndexSet) {
-        let toRemove = offsets.map { businessExpenses[$0].id }
-        expenses.items.removeAll { toRemove.contains($0.id) }
-    }
 }
-
 
 #Preview {
     ContentView()
